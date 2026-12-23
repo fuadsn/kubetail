@@ -411,3 +411,35 @@ setup() {
 	assert_line "Will tail 1 logs..."
 	[ -z "$(kubectl_logs_calls)" ]
 }
+
+@test "--exclude-pod matches exact names rather than substrings or regexes" {
+	given_pods "app-1 web" "app-10 web" "app-2 web" "app-3 web"
+	run_kubetail app --exclude-pod app-1 --exclude-pod app-2 -d
+	assert_finished
+	assert_line "Will tail 2 logs..."
+	assert_line "app-10"
+	assert_line "app-3"
+	refute_line "app-1"
+	refute_line "app-2"
+}
+
+@test "--exclude-pod can be used with a namespace-wide match and a label selector" {
+	given_pods "app-1 web" "app-2 web" "other-1 web"
+	FAKE_SELECTOR_PODS="app-1 app-2" run_kubetail --selector app=x --exclude-pod app-2 -d
+	assert_finished
+	assert_line "app-1"
+	refute_line "app-2"
+	refute_line "other-1"
+	assert_file_contains "${FAKE_KUBECTL_LOG}" "--selector app=x"
+	run_kubetail --exclude-pod app-2 -d
+	assert_finished
+	assert_line "app-1"
+	assert_line "other-1"
+	refute_line "app-2"
+}
+
+@test "--exclude-pod requires a nonempty pod name" {
+	run_kubetail --exclude-pod --dry-run
+	assert_failure
+	assert_output_contains "--exclude-pod requires a pod name"
+}

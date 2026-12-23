@@ -128,6 +128,15 @@ For advanced matching you can use regular expressions:
 
 	$ kubetail "^app1|.*my-demo.*" --regex
 	
+To tail a namespace while skipping a specific pod by its exact name, use
+`--exclude-pod`. It applies to the initial matching pods and those found while
+watching. Repeat the option to skip more pods:
+
+	$ kubetail -n namespace1 --exclude-pod app1-v1-aaa --exclude-pod app2-v31-9pbpn
+
+The option also works alongside a search term or `--selector`. It matches whole
+pod names, not substrings or regular expressions.
+
 To tail logs within a specific namespace, make sure to append the namespace flag *after* you have provided values for containers and applications:
 
 	$ kubetail app2 -c container1 -n namespace1

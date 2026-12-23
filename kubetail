@@ -77,6 +77,7 @@ watch="${default_watch}"
 
 pod=""
 containers=()
+excluded_pods=()
 selector=()
 regex='substring'
 previous="${default_previous}"
@@ -104,6 +105,7 @@ where:
                             Defaults to all containers in the pod. Can be used multiple times.
     -t, --context           The k8s context. ex. int1-context. Relies on ~/.kube/config for the contexts.
     -l, --selector          Label selector. If used the pod name is ignored.
+        --exclude-pod       Exclude a pod by its exact name. Can be used multiple times.
     -n, --namespace         The Kubernetes namespace where the pods are located. Defaults to ${namespace_default}.
     -f, --follow            Specify if the logs should be streamed. (true|false) Defaults to ${default_follow}.
     -w, --watch             Keep looking for new pods and containers while following, and tail them too. (true|false)
@@ -191,6 +193,14 @@ if [ "$#" -ne 0 ]; then
 			;;
 		-l|--selector)
 			selector=(--selector "$value")
+			value_used=true
+			;;
+		--exclude-pod)
+			if [ -z "$value" ] || [[ "$value" == -* ]]; then
+				echo "--exclude-pod requires a pod name" >&2
+				exit 1
+			fi
+			excluded_pods+=("$value")
 			value_used=true
 			;;
 		-d|--dry-run)
@@ -535,11 +545,14 @@ function container_status {
 	esac
 }
 
-# Prints the pods in $pods whose names match the search term, one per line. With -c, only the pods
-# that have one of the given containers are printed.
+# Prints the pods in $pods whose names match the search term, one per line, excluding exact names.
+# With -c, only the pods that have one of the given containers are printed.
 function pods_to_tail {
-	local name
+	local name excluded
 	for name in $(printf '%s\n' "${pods}" | cut -f1 | grep --color=never $grep_matcher "${pod}"); do
+		for excluded in "${excluded_pods[@]}"; do
+			[ "${name}" != "${excluded}" ] || continue 2
+		done
 		if [ ${#containers[@]} -eq 0 ] || [ -n "$(containers_of "${name}")" ]; then
 			echo "${name}"
 		fi
@@ -1049,7 +1062,7 @@ kubetail_pid=$$
 
 # What run_streams uses, which bash under script gets with -b false
 streams_functions="wait_for_streams print_line output_closed announce colorize stream_logs start_stream run_streams start_streams watch_streams begin_stream stream_index set_poll_time check_streams watch_pods list_pods containers_of container_statuses container_status pods_to_tail next_col add_stream"
-streams_variables="kubetail_pid initial_history KUBECTL_BIN context follow previous since tail namespace_arg cluster timestamps jq_selector colored_output color_end prefix show_color_index skip_colors selector pod grep_matcher containers pods pods_template watch watch_interval color_index stream_display_names stream_ids stream_pods stream_containers stream_prefixes stream_colors"
+streams_variables="kubetail_pid initial_history KUBECTL_BIN context follow previous since tail namespace_arg cluster timestamps jq_selector colored_output color_end prefix show_color_index skip_colors selector pod grep_matcher containers excluded_pods pods pods_template watch watch_interval color_index stream_display_names stream_ids stream_pods stream_containers stream_prefixes stream_colors"
 
 # Kept for announce, since script replaces the stderr of the streams
 exec 3>&2

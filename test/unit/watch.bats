@@ -616,3 +616,26 @@ descendant_states() {
 	[ "$(kubectl_logs_calls | sort -u | wc -l | tr -d ' ')" -eq 1 ]
 	[[ "$(kubectl_logs_calls | head -1)" == *"--tail=10"* ]]
 }
+
+@test "--exclude-pod excludes pods both initially and from later watch polls" {
+	given_pods "app-1 web" "app-excluded web"
+	start_kubetail app --exclude-pod app-excluded --exclude-pod app-later-excluded
+	wait_until '[ "$(followers | wc -l)" -eq 1 ]'
+	given_pods "app-1 web" "app-excluded web" "app-later-excluded web" "app-2 web"
+	wait_until '[ "$(followers | wc -l)" -eq 2 ]'
+	wait_for_polls 2
+	[[ "$(kubectl_logs_calls)" == *"logs app-1 web "* ]]
+	[[ "$(kubectl_logs_calls)" == *"logs app-2 web "* ]]
+	[[ "$(kubectl_logs_calls)" != *"excluded"* ]]
+}
+
+@test "--exclude-pod still applies to watch polls with -b false" {
+	given_pods "app-1 web"
+	given_logs app-2 web "late line"
+	start_kubetail app -b false --exclude-pod app-excluded
+	wait_until '[ "$(followers | wc -l)" -eq 1 ]'
+	given_pods "app-1 web" "app-excluded web" "app-2 web"
+	wait_until 'grep -q "\[app-2\] late line" "${BATS_TEST_TMPDIR}/output"'
+	wait_for_polls 2
+	[[ "$(kubectl_logs_calls)" != *"app-excluded"* ]]
+}
