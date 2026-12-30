@@ -91,6 +91,61 @@ complete_bash() {
 	assert_file_contains "${FAKE_KUBECTL_LOG}" "--context=dev-context get namespaces"
 }
 
+# Exercise Tab in a real Zsh editor, using the installed completion function
+# and the same fake kubectl as the Bash tests.
+complete_zsh() {
+	command -v zsh > /dev/null || skip "zsh is not installed"
+	zsh -f -c 'zmodload zsh/zpty' || skip "zsh/zpty unavailable"
+	local config="${BATS_TEST_TMPDIR}/zsh"
+	mkdir -p "$config/fpath"
+	ln -s "${REPO_ROOT}/completion/kubetail.zsh" "$config/fpath/_kubetail"
+	cat > "$config/.zshrc" <<'EOF'
+fpath=($ZDOTDIR/fpath $fpath)
+autoload -Uz compinit
+compinit -D
+PS1='ZPROMPT>'
+bindkey -e
+dumpbuffer() { print -r -- "<BUFFER>${BUFFER}</BUFFER>"; zle reset-prompt; }
+zle -N dumpbuffer
+bindkey '^X^P' dumpbuffer
+EOF
+	ZDOTDIR="$config" TERM=dumb zsh -f "${HELPERS}/complete-zsh.zsh" "$1"
+}
+
+@test "zsh: completes namespaces after -n, without looking up pods" {
+	run complete_zsh 'kubetail -n te'
+	[ "$status" -eq 0 ]
+	[ "$output" = 'kubetail -n team-a ' ]
+	assert_file_contains "${FAKE_KUBECTL_LOG}" "get namespaces"
+	! grep -q 'get pods' "${FAKE_KUBECTL_LOG}"
+}
+
+@test "zsh: completes namespaces in the given context for kt" {
+	run complete_zsh 'kt -t dev-context --namespace te'
+	[ "$status" -eq 0 ]
+	[ "$output" = 'kt -t dev-context --namespace team-a ' ]
+	assert_file_contains "${FAKE_KUBECTL_LOG}" "--context=dev-context get namespaces"
+}
+
+@test "zsh: completes contexts after --context" {
+	run complete_zsh 'kubetail --context pro'
+	[ "$status" -eq 0 ]
+	[ "$output" = 'kubetail --context prod-context ' ]
+}
+
+@test "zsh: completes pods in the selected context and namespace" {
+	run complete_zsh 'kubetail -t dev-context -n team-a app2'
+	[ "$status" -eq 0 ]
+	[ "$output" = 'kubetail -t dev-context -n team-a app2-ccc ' ]
+	assert_file_contains "${FAKE_KUBECTL_LOG}" "--context=dev-context get pods --namespace team-a"
+}
+
+@test "zsh: completes a pod with no flags" {
+	run complete_zsh 'kubetail app2'
+	[ "$status" -eq 0 ]
+	[ "$output" = 'kubetail app2-ccc ' ]
+}
+
 @test "zsh: completion script has valid syntax" {
 	command -v zsh > /dev/null || skip "zsh is not installed"
 	run zsh -n "${REPO_ROOT}/completion/kubetail.zsh"
